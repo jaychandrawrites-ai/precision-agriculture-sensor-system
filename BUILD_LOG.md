@@ -1349,3 +1349,20 @@ Final release regression completed 199 Chromium-enabled tests in a
 clean Linux dependency environment. 197 passed and two CUDA tests were
 skipped. The development checkpoint retained its recorded SHA-256,
 and diagnostics and model selection persisted across dashboard restart.
+
+## Jupiter v3.0.0 farmer accessibility update
+
+Added automatic per-visit field setup, local profile storage, crop and soil
+reference assumptions, numerical map legends and inspection, and a cached
+forecast-hour slider. Existing manual configurations remain supported.
+The model stays cotton-specific. No new calibration or history is
+inferred. Firmware and the trained QSEN checkpoint are unchanged.
+Pre-update main was 91b07a2b425840bd65db26a8285d98a2f95a64be.
+
+The Chromium-enabled release suite ran 201 tests with 199 passes and
+two CUDA skips. The expanded browser check also passed with network
+requests restricted to the loopback server at desktop and phone widths.
+With the bundled QSEN checkpoint, five synthetic locations passed
+automatic eligibility and generated 72-hour forecasts and six
+environmental maps. The non-cotton check retained physical water
+estimates while declining QSEN forecasting.

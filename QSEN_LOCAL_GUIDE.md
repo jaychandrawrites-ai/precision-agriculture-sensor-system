@@ -162,3 +162,6 @@ site is already running, stop the other server or select another
 - Confirm physical serial acquisition and independent calibration on the intended devices.
 - Run the frozen formal AZMET evaluation and archive its provenance and results.
 - Verify that the proposed merge contains the intended commits and excludes local data and generated run directories.
+
+See the [Jupiter field guide](FARMER_GUIDE.md) for offline automatic setup,
+reference crop settings, forecast readiness, numerical maps and the hour slider.

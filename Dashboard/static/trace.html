@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="jupiter-token" content="DASHBOARD_TOKEN">
-  <title>AI Trace field surveys</title>
+  <title>Jupiter v3.0.0 – AI Trace</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/trace.js" defer></script>
 </head>
@@ -114,7 +114,28 @@
     <h2 id="analysis-heading">Forecasts and observational maps</h2>
     <div class="trace-grid">
       <form id="trace-forecast-form">
-        <label>Field configuration<input name="configuration" type="file" accept=".json,application/json" required></label>
+        <label>Crop<select name="crop"><option>cotton</option><option>corn</option><option>wheat</option><option>alfalfa</option><option>lettuce</option><option>soybean</option></select></label>
+        <label>Growth stage<select name="stage"><option value="unknown">Unknown / original cotton settings</option><option value="initial">Initial</option><option value="development">Development (midpoint estimate)</option><option value="mid">Mid-season</option><option value="late">Late season</option></select></label>
+        <label>Soil type<select name="soil"><option>unknown</option><option>sand</option><option>sandy loam</option><option>loam</option><option>clay loam</option><option>clay</option></select></label>
+        <p>Site and solar time are calculated from recorded GPS. The bundled model uses original cotton settings.</p>
+        <details><summary>Sensor calibration</summary>
+          <p>Enter independent calibration results for this sensor. Saved values are reused in this workspace. Confirm they match your sensors before each survey. Survey minimum and maximum readings cannot replace calibration.</p>
+          <label>Dry leaf reading (mV)<input name="dry" type="number" min="0" step="any"></label>
+          <label>Wet leaf reading (mV)<input name="wet" type="number" min="0" step="any"></label>
+          <label>Leaf calibration source<input name="leafSource"></label>
+          <label>Soil calibration source<input name="soilSource"></label>
+          <label><input name="verifiedVwc" type="checkbox"> Sensor output is independently verified volumetric water content (%)</label>
+          <label>Low sensor reading (%)<input name="lowReading" type="number" min="0" max="100" step="any"></label>
+          <label>Low reference volumetric fraction<input name="lowVwc" type="number" min="0" max="1" step="any"></label>
+          <label>High sensor reading (%)<input name="highReading" type="number" min="0" max="100" step="any"></label>
+          <label>High reference volumetric fraction<input name="highVwc" type="number" min="0" max="1" step="any"></label>
+        </details>
+        <details><summary>Advanced settings</summary>
+          <label>Measured field capacity (fraction)<input name="fieldCapacity" type="number" min="0" max="1" step="any"></label>
+          <label>Measured wilting point (fraction)<input name="wiltingPoint" type="number" min="0" max="1" step="any"></label>
+          <label>Field configuration<input name="configuration" type="file" accept=".json,application/json"></label>
+          <button type="button" id="trace-export-config">Export setup JSON</button>
+        </details>
         <label>Saved dashboard model<select name="model" id="trace-models"><option value="">Check data without a model</option></select></label>
         <p id="trace-time-requirements" role="status"></p>
         <label>Forecast steps<input name="steps" type="number" min="1" max="72" value="24" required></label>
@@ -164,6 +185,12 @@
         <button type="submit" value="composite" formnovalidate>Map CSV session composite</button>
       </form>
     </div>
+    <section id="forecast-view" hidden>
+      <label>Forecast origin<select id="forecast-origin"></select></label>
+      <label>Forecast variable<select id="forecast-variable"></select></label>
+      <label>Forecast hour <output id="forecast-lead-label">1</output><input id="forecast-lead" type="range" min="1" max="72" value="1"></label>
+      <p id="forecast-points"></p>
+    </section>
     <canvas id="trace-map" width="500" height="500" role="img" aria-label="Observational map in local meter coordinates" hidden></canvas>
     <canvas id="trace-spread" width="500" height="500" role="img" aria-label="Ensemble model spread in local meter coordinates" hidden></canvas>
     <pre id="trace-result" hidden></pre>

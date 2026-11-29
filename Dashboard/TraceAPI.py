@@ -42,6 +42,10 @@ def trace_get(handler):
     try:
         if not suffix:
             return handler._json(200, store.list_surveys())
+        if suffix == "field-profile":
+            from Utils.Serialization import read_json
+            file = handler.server.jobs.root / "field-profile.json"
+            return handler._json(200, read_json(file) if file.exists() else {})
         if suffix == "aligned-export":
             query = parse_qs(request.query)
             payload = handler.server.trace_receivers.aligned_export(int(query.get("seconds", ["5"])[0]))
@@ -98,7 +102,37 @@ def trace_post(handler, body):
     if not separator:
         return handler._json(404, {"error": "Trace action not found"})
     receiver = handler.server.trace_receivers.for_survey(identifier)
-    if action == "connect":
+    if action == "field-profile":
+        from Utils.Serialization import read_json, write_json
+        store.status(identifier)
+        file = handler.server.jobs.root / "field-profile.json"
+        if "profile" in body:
+            profile = body["profile"]
+            if not isinstance(profile, dict):
+                raise ValueError("Choose valid field settings")
+            from Acquisition.Calibration import LeafCalibration, SoilCalibration
+            if profile.get("leaf_calibration"):
+                LeafCalibration(**profile["leaf_calibration"])
+            if profile.get("soil_calibration"):
+                SoilCalibration(**profile["soil_calibration"])
+            write_json(file, profile)
+        return handler._json(200, read_json(file) if file.exists() else {})
+    elif action == "cached-forecast-map":
+        from datetime import timedelta
+        from Acquisition.Hourly import _aware
+        from Acquisition.TraceAnalysis import forecast_map
+
+        cached_id, report = getattr(handler.server, "latest_trace_forecast", (None, None))
+        if cached_id != identifier or body.get("forecast_id") != report["forecast_id"]:
+            raise ValueError("Generate a forecast for this survey first")
+        lead = body["lead"]
+        if type(lead) is not int or not 1 <= lead <= report["forecast_steps"]:
+            raise ValueError("Choose a lead within the generated forecast")
+        origin = _aware(body["origin"])
+        return handler._json(200, forecast_map(store, identifier, report, body["feature"],
+            origin + timedelta(hours=lead), origin, grid_size=body.get("resolution", 25),
+            domain=body.get("domain"), diffusion=body.get("diffusion")))
+    elif action == "connect":
         handler.server.trace_receivers.connect(identifier, body["port"], body.get("baud", 9600), body.get("mapping"))
     elif action == "disconnect":
         receiver.disconnect(identifier)
@@ -125,8 +159,12 @@ def trace_post(handler, body):
         if type(steps) is not int or not 1 <= steps <= 72:
             raise ValueError("Choose a forecast horizon from 1 to 72 hours")
         checkpoint = _trace_model(handler, body["model"])
-        return handler._json(200, survey_forecasts(store, identifier, body["configuration"], checkpoint,
-                                                    steps=steps))
+        report = survey_forecasts(store, identifier, body["configuration"], checkpoint, steps=steps)
+        from uuid import uuid4
+
+        report["forecast_id"] = uuid4().hex
+        handler.server.latest_trace_forecast = (identifier, report)
+        return handler._json(200, report)
     elif action == "diffusion-forecast":
         from datetime import timedelta
         from Acquisition.Hourly import _aware
@@ -200,7 +238,7 @@ def trace_post(handler, body):
             domain=body.get("domain"), diffusion=body.get("diffusion", {})))
     elif action == "map":
         return handler._json(200, observational_map(store, identifier, body["feature"], body["timestamp"],
-                                                    window_minutes=body.get("window_minutes", 60),
+                                                    window_minutes=body.get("window_minutes", 60), clock=body.get("clock", "received_at"),
                                                     grid_size=body.get("resolution", 25), domain=body.get("domain"),
                                                     diffusion=body.get("diffusion")))
     else:

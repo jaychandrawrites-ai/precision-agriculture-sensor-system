@@ -16,3 +16,6 @@
   and propagation of full prior parameter uncertainty remain follow-up work.
 - The dashboard has loopback integration coverage. Browser rendering and
   live serial UI were not verified. CUDA parity awaits suitable hardware.
+
+See the [Jupiter field guide](FARMER_GUIDE.md) for offline automatic setup,
+reference crop settings, forecast readiness, numerical maps and the hour slider.

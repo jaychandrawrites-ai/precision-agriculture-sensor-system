@@ -97,7 +97,8 @@ def prepare_session(readings, configuration):
     weather, gps, coverage = session_hourly(readings, leaf, soil, **configuration.get("hourly", {}))
     context = _short_session_context(configuration, weather, site, reference)
     prior = () if context is None else context["air_temperature_c"].items()
-    features, flags, provenance = field_features(weather, site, reference, prior_temperature=prior)
+    features, flags, provenance = field_features(weather, site, reference, prior_temperature=prior,
+                                                cotton_heat=configuration.get("field_profile", {}).get("crop", "cotton") == "cotton")
     if context is not None:
         features = pd.concat([context, features])
         flags = flags.reindex(features.index, fill_value=False)
@@ -107,6 +108,8 @@ def prepare_session(readings, configuration):
             "end_utc": context.index[-1].isoformat(),
             "interpretation": "Explicit adjacent historical features followed by locally aggregated field readings",
         }
+    if "field_profile" in configuration:
+        provenance["field_profile"] = configuration["field_profile"]
     provenance["model_input_interval_hours"] = 1
     return features, flags, provenance, gps, coverage
 
@@ -124,6 +127,8 @@ def forecast_field(prepared, forecaster, steps):
     features, flags, provenance, gps, coverage = prepared
     if not provenance["complete_hour_bins_only"]:
         raise ValueError("Forecasting requires closed hourly bins")
+    if provenance.get("field_profile", {}).get("crop", "cotton") != "cotton":
+        raise ValueError("QSEN heat stress is cotton-specific")
     verified = forecaster.require_compatible_field(provenance)
     hours = forecaster.history_hours
     history = require_history(features.to_numpy(), features.index.to_numpy(dtype="datetime64[ns]"),

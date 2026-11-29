@@ -117,6 +117,11 @@ function render() {
   el("trace-readiness").textContent = report
     ? report.ready_locations + " of " + report.locations.length + " locations ready in the last check."
     : "Forecast readiness has not been checked for these recordings.";
+  if (report) {
+    const notes = report.locations.flatMap(location => location.segments.map(visit =>
+      visit.reason || visit.checkpoint_reason || visit.history_action).filter(Boolean));
+    if (notes.length) el("trace-readiness").textContent += " " + [...new Set(notes)].join(" ");
+  }
   readout(el("trace-diagnostics"), entries);
   readout(el("trace-measurements"), Object.entries(latest?.measurements || {}).map(
     ([name, value]) => [measurements[name] || name, value]));
@@ -221,24 +226,94 @@ function showResult(result) {
   el("trace-result").hidden = false;
   el("trace-result").textContent = JSON.stringify(result, null, 2);
 }
-function drawMap(values, id = "trace-map", label = "Observational map") {
+const forecastFeatures = {
+  air_temperature_c: measurements.air_temperature_c, relative_humidity_pct: measurements.relative_humidity_pct,
+  lwi: "Leaf wetness index (0–1)", cotton_heat_stress: "Cotton heat stress index",
+  eto_mm_interval: "Reference ET (mm/hour)", eta_mm_interval: "Actual ET (mm/hour)",
+};
+const mapColor = t => `hsl(${215 - 175 * t}, 65%, 50%)`;
+const numeric = value => Number(value.toPrecision(5)).toString();
+function mapPanel(canvas, label, range, metadata, inspect) {
+  let panel = canvas.parentElement;
+  if (!panel.classList.contains("map-panel")) {
+    panel = document.createElement("figure");
+    panel.className = "map-panel";
+    canvas.before(panel);
+  }
+  const heading = document.createElement("figcaption");
+  const feature = forecastFeatures[metadata.feature] || measurements[metadata.feature] || "";
+  heading.textContent = [label, feature, metadata.valid_at || metadata.window_end || metadata.window_end_inclusive].filter(Boolean).join(" · ");
+  const legend = document.createElement("div");
+  legend.className = "map-legend";
+  const detail = document.createElement("output");
+  detail.className = "map-inspection";
+  if (range) {
+    const [min, max] = range;
+    const gradient = document.createElement("span");
+    gradient.style.background = min === max ? mapColor(.5) :
+      `linear-gradient(to top, ${Array.from({length: 41}, (_, i) => mapColor(i / 40)).join(",")})`;
+    const ticks = document.createElement("div");
+    for (const fraction of (min === max ? [0] : [1, .75, .5, .25, 0])) {
+      const tick = document.createElement("span");
+      tick.textContent = numeric(min + fraction * (max - min));
+      ticks.append(tick);
+    }
+    legend.append(gradient, ticks);
+  }
+  detail.textContent = range ? "Select a map cell to read its value." : "No mapped values.";
+  panel.replaceChildren(heading, canvas, legend, detail);
+  canvas.onpointermove = canvas.onclick = event => {
+    const box = canvas.getBoundingClientRect();
+    const result = inspect((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
+    detail.textContent = result && Number.isFinite(result.value)
+      ? `${result.kind || (metadata.valid_at ? "Spatial forecast estimate" : "Spatial estimate")}: ${numeric(result.value)} · ${feature}${result.position || ""}`
+      : "No value in this cell.";
+  };
+}
+const markerPosition = (axis, value, count) =>
+  (.5 + (value - axis[0]) / (axis.at(-1) - axis[0]) * (count - 1)) / count;
+function drawMap(values, id = "trace-map", label = "Observational map", metadata = {}, fixed = null) {
   const canvas = el(id);
-  canvas.hidden = !Array.isArray(values) || !values.length;
-  if (canvas.hidden) return;
+  const finite = Array.isArray(values) ? values.flat().filter(Number.isFinite) : [];
+  canvas.hidden = !finite.length;
+  const rows = values?.length || 0, cols = values?.[0]?.length || 0;
+  const range = finite.length ? fixed || [Math.min(...finite), Math.max(...finite)] : null;
+  mapPanel(canvas, label, range, metadata, (x, y) => {
+    const col = Math.min(cols - 1, Math.max(0, Math.floor(x * cols)));
+    const row = rows - 1 - Math.min(rows - 1, Math.max(0, Math.floor(y * rows)));
+    const position = metadata.east_m && metadata.north_m
+      ? ` · East ${numeric(metadata.east_m[col])} m, north ${numeric(metadata.north_m[row])} m` : "";
+    if (metadata.east_m && metadata.north_m) {
+      const marker = (metadata.samples || []).find(sample =>
+        Math.hypot((markerPosition(metadata.east_m, sample.east_m, cols) - x) * canvas.width,
+          (1 - markerPosition(metadata.north_m, sample.north_m, rows) - y) * canvas.height) <= 7);
+      if (marker) return {value: marker.value, kind: metadata.valid_at ? "Location prediction" : "Measured location summary",
+        position: ` · East ${numeric(marker.east_m)} m, north ${numeric(marker.north_m)} m`};
+    }
+    return {value: values?.[row]?.[col], position};
+  });
+  if (!range) return;
+  const [min, max] = range;
   const ctx = canvas.getContext("2d");
-  const finite = values.flat().filter(Number.isFinite);
-  const min = Math.min(...finite), max = Math.max(...finite);
-  const rows = values.length, cols = values[0].length;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   values.forEach((row, y) => row.forEach((v, x) => {
-    const t = max > min ? (v - min) / (max - min) : .5;
-    ctx.fillStyle = Number.isFinite(v) ? `hsl(${215 - 175 * t}, 65%, 50%)` : "#b8c1c5";
+    const t = max > min ? Math.min(1, Math.max(0, (v - min) / (max - min))) : .5;
+    ctx.fillStyle = Number.isFinite(v) ? mapColor(t) : "#b8c1c5";
     const width = canvas.width / cols, height = canvas.height / rows;
     ctx.fillRect(x * width, (rows - 1 - y) * height, width + .6, height + .6);
   }));
-  canvas.setAttribute("aria-label", label + ", values from " + min.toFixed(2) + " to " + max.toFixed(2));
+  if (metadata.east_m && metadata.north_m) {
+    for (const sample of metadata.samples || []) {
+      if (!Number.isFinite(sample.east_m) || !Number.isFinite(sample.north_m)) continue;
+      ctx.beginPath();
+      ctx.arc(canvas.width * markerPosition(metadata.east_m, sample.east_m, cols),
+        canvas.height * (1 - markerPosition(metadata.north_m, sample.north_m, rows)), 5, 0, 2*Math.PI);
+      ctx.fillStyle = "white"; ctx.fill(); ctx.strokeStyle = "black"; ctx.stroke();
+    }
+  }
+  canvas.setAttribute("aria-label", label + ", values from " + numeric(min) + " to " + numeric(max));
 }
-function drawAdaptive(cells, field, id, label) {
+function drawAdaptive(cells, field, id, label, metadata = {}) {
   const canvas = el(id);
   const values = cells[field].filter((value, i) => cells.inside[i] && Number.isFinite(value));
   canvas.hidden = !values.length;
@@ -255,8 +330,13 @@ function drawAdaptive(cells, field, id, label) {
     const value = cells[field][index];
     if (!cells.inside[index] || !Number.isFinite(value)) return;
     const t = max > min ? (value - min) / (max - min) : .5;
-    ctx.fillStyle = "hsl(" + (215 - 175 * t) + ", 65%, 50%)";
+    ctx.fillStyle = mapColor(t);
     ctx.fillRect((left - west) * sx, (north - top) * sy, (right - left) * sx + .6, (top - bottom) * sy + .6);
+  });
+  mapPanel(canvas, label, [min, max], metadata, (x, y) => {
+    const e = west + x * (east - west), n = north - y * (north - south);
+    const i = cells.bounds_m.findIndex(([l,b,r,t], index) => cells.inside[index] && l <= e && e <= r && b <= n && n <= t);
+    return {value: cells[field][i], position: ` · East ${numeric(e)} m, north ${numeric(n)} m`};
   });
   canvas.setAttribute("aria-label", label + ", values from " + min.toFixed(2) + " to " + max.toFixed(2));
 }
@@ -365,9 +445,17 @@ submit("trace-forecast-form", async event => {
   const action = event.submitter.value;
   const fields = event.target.elements;
   if (action === "forecast" && !fields.model.value) throw new Error("Select a saved model.");
-  const report = await perform(action, {configuration: await jsonFile(fields.configuration, true),
+  let configuration = await jsonFile(fields.configuration);
+  if (!configuration) {
+    const profile = fieldProfile(fields);
+    await perform("field-profile", {profile});
+    configuration = {automatic: profile};
+  }
+  const report = await perform(action, {configuration,
     model: fields.model.value || undefined, steps: Number(fields.steps.value)});
   trace.readiness = report;
+  el("forecast-view").hidden = true;
+  if (action === "forecast") setupForecastView(report);
   showResult(report);
 }, "Forecast report available.");
 function mapDomain() {
@@ -395,7 +483,7 @@ submit("trace-ensemble-form", async event => {
       configuration: await jsonFile(fields.configuration, true), lead, feature: fields.feature.value,
       diffusion: {iterations: Number(el("map-diffusion-iterations").value)}
     });
-    drawMap(forecast.estimate, "trace-map", "Diffusion forecast map");
+    drawMap(forecast.estimate, "trace-map", "Diffusion forecast map", forecast);
     el("trace-spread").hidden = true;
     showResult({lead_hours: lead, feature: forecast.feature, diffusion: forecast.diffusion});
     return;
@@ -414,11 +502,11 @@ submit("trace-ensemble-form", async event => {
       drawMap(result.predictive.width, "trace-spread", "Predictive scenario interval width");
     }
   } else if (result.adaptive) {
-    drawAdaptive(result.adaptive, "mean", "trace-map", "Adaptive ensemble forecast mean");
-    drawAdaptive(result.adaptive, "spread", "trace-spread", "Adaptive ensemble model spread");
+    drawAdaptive(result.adaptive, "mean", "trace-map", "Adaptive ensemble forecast mean", result);
+    drawAdaptive(result.adaptive, "spread", "trace-spread", "Adaptive ensemble model spread", result);
   } else {
-    drawMap(result.layers.mean, "trace-map", "Ensemble forecast mean");
-    drawMap(result.layers.spread, "trace-spread", "Ensemble model spread");
+    drawMap(result.layers.mean, "trace-map", "Ensemble forecast mean", result);
+    drawMap(result.layers.spread, "trace-spread", "Ensemble model spread", result);
   }
   showResult({feature: result.feature, lead_hours: result.lead_hours, ...result.metadata});
 }, "Ensemble forecast map available.");
@@ -431,7 +519,7 @@ submit("trace-map-form", async event => {
     ...mapDomain(), ...clock, feature: fields.feature.value,
     diffusion: {iterations: Number(el("map-diffusion-iterations").value)}
   });
-  drawMap(result.estimate, "trace-map", composite ? "Non-simultaneous session composite" : "Observational map");
+  drawMap(result.estimate, "trace-map", composite ? "Non-simultaneous session composite" : "Observational map · observation interval", result);
   el("trace-spread").hidden = true;
   const summary = {...result};
   delete summary.estimate;
@@ -441,6 +529,7 @@ el("trace-surveys").addEventListener("change", operation(async event => {
   trace.id = event.target.value;
   trace.survey = trace.receiver = null;
   trace.readiness = null;
+  el("forecast-view").hidden = true;
   el("trace-result").hidden = el("trace-map").hidden = el("trace-spread").hidden = true;
 }));
 async function setup() {
@@ -451,6 +540,9 @@ async function setup() {
       .some(name => job.artifacts.includes(name)))
     .map(job => [job.id, job.label || job.id]);
   setOptions(el("trace-models"), models, "Check data without a model");
+  el("trace-models").value = models.find(([, name]) => name.startsWith("QSEN v3"))?.[0] || "";
+  el("trace-models").dispatchEvent(new Event("change"));
+  await restoreProfile();
   setOptions(el("trace-ensemble-model"), models, "Select a saved model");
   el("trace-ensemble-members").replaceChildren(...models.map(([value, name]) => option(value, name)));
   render();
@@ -460,3 +552,75 @@ el("trace-protocol").addEventListener("change", event => {
 });
 setup().catch(error => { el("trace-alert").textContent = error.message; });
 setInterval(() => { if (!trace.busy && trace.id) refresh().catch(() => {}); }, 1200);
+
+function fieldProfile(f) {
+  const present = (...names) => names.every(name => f[name].value.trim() !== "");
+  const profile = {crop: f.crop.value, stage: f.stage.value, soil: f.soil.value};
+  if (present("dry", "wet", "leafSource"))
+    profile.leaf_calibration = {dry_mv: Number(f.dry.value), wet_mv: Number(f.wet.value), source: f.leafSource.value};
+  if (present("soilSource") && (f.verifiedVwc.checked || present("lowReading","lowVwc","highReading","highVwc")))
+    profile.soil_calibration = {source: f.soilSource.value, points: f.verifiedVwc.checked ? null :
+      [[Number(f.lowReading.value), Number(f.lowVwc.value)], [Number(f.highReading.value), Number(f.highVwc.value)]]};
+  if (present("fieldCapacity","wiltingPoint"))
+    profile.measured_soil = {field_capacity: Number(f.fieldCapacity.value), wilting_point: Number(f.wiltingPoint.value)};
+  return profile;
+}
+async function restoreProfile() {
+  const p = await request("/api/trace/field-profile");
+  const f = el("trace-forecast-form").elements;
+  const fields = {crop:p.crop, stage:p.stage, soil:p.soil, dry:p.leaf_calibration?.dry_mv,
+    wet:p.leaf_calibration?.wet_mv, leafSource:p.leaf_calibration?.source, soilSource:p.soil_calibration?.source,
+    lowReading:p.soil_calibration?.points?.[0]?.[0], lowVwc:p.soil_calibration?.points?.[0]?.[1],
+    highReading:p.soil_calibration?.points?.[1]?.[0], highVwc:p.soil_calibration?.points?.[1]?.[1],
+    fieldCapacity:p.measured_soil?.field_capacity, wiltingPoint:p.measured_soil?.wilting_point};
+  for (const [name, value] of Object.entries(fields)) if (value !== undefined) f[name].value = value;
+  f.verifiedVwc.checked = Boolean(p.soil_calibration && !p.soil_calibration.points);
+}
+el("trace-export-config").onclick = async () => {
+  const f = el("trace-forecast-form").elements;
+  const value = await jsonFile(f.configuration) || {automatic: fieldProfile(f)};
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], {type:"application/json"}));
+  link.download = "jupiter-field-setup.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+function setupForecastView(report) {
+  const origins = [...new Set(report.locations.flatMap(location => location.segments
+    .filter(visit => visit.forecast).map(visit => visit.forecast_origin_utc)))].sort();
+  el("forecast-view").hidden = !origins.length;
+  if (!origins.length) return;
+  el("forecast-origin").replaceChildren(...origins.map(origin => option(origin, origin)));
+  el("forecast-variable").replaceChildren(...Object.entries(forecastFeatures).map(([key, label]) => option(key, label)));
+  el("forecast-lead").max = report.forecast_steps;
+  el("forecast-lead").value = 1;
+  updateForecastView();
+}
+let mapRequest = 0;
+async function updateForecastView() {
+  if (el("forecast-view").hidden || !trace.readiness) return;
+  const serial = ++mapRequest;
+  const feature = el("forecast-variable").value, origin = el("forecast-origin").value;
+  const lead = Number(el("forecast-lead").value);
+  el("forecast-lead-label").value = lead;
+  const locations = trace.readiness.locations.flatMap(location => location.segments
+    .filter(visit => visit.forecast_origin_utc === origin && visit.forecast?.[lead - 1])
+    .map(visit => ({label: location.label, forecast: visit.forecast})));
+  const values = locations.flatMap(item => item.forecast.map(row => row[feature])).filter(Number.isFinite);
+  el("forecast-points").textContent = locations.map(item =>
+    `${item.label}: ${numeric(item.forecast[lead-1][feature])} · ${forecastFeatures[feature]} · ${item.forecast[lead-1].timestamp}`).join(" | ");
+  el("trace-spread").hidden = true;
+  try {
+    const result = await request(path(trace.id,"cached-forecast-map"), {...mapDomain(), origin, feature, lead, forecast_id: trace.readiness.forecast_id});
+    if (serial !== mapRequest || el("forecast-view").hidden) return;
+    const range = values.length ? values.reduce(([min,max], value) =>
+      [Math.min(min,value), Math.max(max,value)], [Infinity,-Infinity]) : null;
+    drawMap(result.estimate, "trace-map", "Forecast map", result, range);
+  } catch (error) {
+    if (serial !== mapRequest || el("forecast-view").hidden) return;
+    drawMap([], "trace-map", "Location forecasts only", {feature});
+    el("forecast-points").textContent += " · " + error.message;
+  }
+}
+for (const id of ["forecast-origin", "forecast-variable", "forecast-lead"])
+  el(id).addEventListener(id === "forecast-lead" ? "input" : "change", updateForecastView);

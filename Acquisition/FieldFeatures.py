@@ -12,7 +12,7 @@ from Physics.Evapotranspiration.ActualET import actual_et_from_moisture
 from Physics.Soil.WaterStress import depletion_from_moisture, stress_coefficient
 
 
-def field_features(hourly, assumptions, reference_et, *, prior_temperature=()):
+def field_features(hourly, assumptions, reference_et, *, prior_temperature=(), cotton_heat=True):
     check_hourly_configuration(reference_et, assumptions)
     reference = CausalReferenceET(reference_et)
     for timestamp, air in prior_temperature:
@@ -32,10 +32,11 @@ def field_features(hourly, assumptions, reference_et, *, prior_temperature=()):
                 heat = 0.0
                 flags.loc[timestamp, "heat_restart"] = True
             eta = actual_et_from_moisture(eto, theta, assumptions.soil)
-            ks = stress_coefficient(depletion_from_moisture(theta, assumptions.soil), assumptions.soil)
-            heat = advance_heat_stress(heat, canopy_temperature(air, ks, assumptions.crop),
+            if cotton_heat:
+                ks = stress_coefficient(depletion_from_moisture(theta, assumptions.soil), assumptions.soil)
+                heat = advance_heat_stress(heat, canopy_temperature(air, ks, assumptions.crop),
                                        1.0, assumptions.crop)
-            stress = heat
+                stress = heat
         else:
             heat = None
         records.append((air, rh, lwi, eto, eta, stress))
@@ -45,6 +46,6 @@ def field_features(hourly, assumptions, reference_et, *, prior_temperature=()):
                   "feature_origin": dict(zip(FEATURES, (
                       "measured_hourly_mean", "measured_hourly_mean", "calibrated_hourly_mean",
                       "estimated_hargreaves", "estimated_from_measured_soil_moisture",
-                      "simulated_cotton_heat_index",
+                      "simulated_cotton_heat_index" if cotton_heat else "unsupported_crop_heat_index",
                   )))}
     return features, flags, provenance

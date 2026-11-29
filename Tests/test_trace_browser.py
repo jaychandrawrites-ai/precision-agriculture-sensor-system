@@ -62,6 +62,9 @@ class TraceBrowserTests(unittest.TestCase):
                         with self.subTest(width=width):
                             page = browser.new_page(viewport={"width": width, "height": 950},
                                                     timezone_id="UTC", accept_downloads=True)
+                            page.route("**/*", lambda route: route.continue_()
+                                       if route.request.url.startswith("http://" + server.authority + "/")
+                                       else route.abort())
                             page.goto("http://" + server.authority + "/trace")
                             page.get_by_label("New survey name").fill(f"Synthetic browser {width}")
                             page.get_by_role("button", name="Create Survey").click()
@@ -118,6 +121,32 @@ class TraceBrowserTests(unittest.TestCase):
                             page.get_by_label("Window end (local time)").fill("2020-07-02T07:00")
                             page.get_by_role("button", name="Generate Spatial Map").click()
                             expect(page.get_by_role("img", name="Observational map", exact=False)).to_be_visible()
+                            expect(page.locator(".map-legend").first).to_contain_text("2")
+                            page.locator("#trace-map").click()
+                            expect(page.locator(".map-inspection").first).to_contain_text("Measured location summary:")
+                            settings = json.loads((fixture / "field-settings.json").read_text())
+                            leaf, soil = settings["leaf_calibration"], settings["soil_calibration"]
+                            page.get_by_text("Sensor calibration", exact=True).click()
+                            for label, value in (("Dry leaf reading (mV)", leaf["dry_mv"]),
+                                                 ("Wet leaf reading (mV)", leaf["wet_mv"]),
+                                                 ("Leaf calibration source", leaf["source"]),
+                                                 ("Soil calibration source", soil["source"])):
+                                page.get_by_label(label, exact=True).fill(str(value))
+                            page.get_by_label("Sensor output is independently verified", exact=False).check()
+                            page.get_by_label("Saved dashboard model").select_option("1" * 32)
+                            page.get_by_role("button", name="Forecast Eligible Locations").click()
+                            expect(page.locator("#forecast-view")).to_be_visible()
+                            page.locator("#forecast-variable").select_option("eta_mm_interval")
+                            page.locator("#forecast-lead").fill("12")
+                            expect(page.locator("#forecast-points")).to_contain_text("Actual ET (mm/hour)")
+                            expect(page.get_by_role("img", name="Forecast map", exact=False)).to_be_visible()
+                            for feature in ("air_temperature_c", "relative_humidity_pct", "lwi",
+                                            "cotton_heat_stress", "eto_mm_interval", "eta_mm_interval"):
+                                selector = page.locator("#forecast-variable")
+                                selector.select_option(feature)
+                                label = selector.locator("option:checked").inner_text()
+                                expect(page.locator("#forecast-points")).to_contain_text(label)
+                            page.get_by_text("Advanced settings", exact=True).click()
                             page.get_by_label("Field configuration", exact=True).set_input_files(
                                 fixture / "field-settings.json")
                             page.get_by_role("button", name="Check Forecast Readiness").click()

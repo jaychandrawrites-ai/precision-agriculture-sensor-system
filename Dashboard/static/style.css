@@ -83,3 +83,17 @@ form input, form select {
 }
 
 #diagnostic-results img { max-width: 100%; }
+
+.map-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 500px) minmax(5rem, max-content);
+  gap: .5rem .85rem;
+  margin: 1rem 0;
+}
+.map-panel figcaption, .map-inspection { grid-column: 1 / -1; }
+.map-panel canvas { width: 100%; height: auto; margin: 0; }
+.map-legend { display: flex; gap: .4rem; align-self: stretch; }
+.map-legend > span { width: 1.1rem; border-radius: .2rem; }
+.map-legend > div { display: flex; flex-direction: column; justify-content: space-between; font-variant-numeric: tabular-nums; }
+#forecast-view label { display: inline-flex; flex-direction: column; margin: .4rem; }
+.map-panel:has(canvas[hidden]) { display: none; }

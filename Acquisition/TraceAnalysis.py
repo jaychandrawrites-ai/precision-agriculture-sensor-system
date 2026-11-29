@@ -114,8 +114,13 @@ def survey_forecasts(store, survey_id, configuration, checkpoint=None, steps=Non
                     detail["reason"] = "Stop recording before checking segment readiness"
                     continue
                 try:
+                    readings = list(store.segment_readings(survey_id, segment["id"]))
+                    visit_config = configuration
+                    if "automatic" in configuration:
+                        from Acquisition.FieldSetup import automatic_setup
+                        visit_config = automatic_setup(configuration["automatic"], location, segment, readings)
                     records, config = _prepare_segment(
-                        store.segment_readings(survey_id, segment["id"]), configuration,
+                        readings, visit_config,
                         segment["started_at"], segment["ended_at"],
                     )
                     if not records:
@@ -123,6 +128,16 @@ def survey_forecasts(store, survey_id, configuration, checkpoint=None, steps=Non
                     _write_readings(path, records)
                     prepared = prepare_session(path, config)
                     detail.update(check_prepared_session(prepared, forecaster))
+                    if "automatic" in configuration:
+                        detail["field_profile"] = config["field_profile"]
+                        detail["physical_estimates"] = (prepared[0].iloc[-1:][
+                            ["eto_mm_interval", "eta_mm_interval"]].dropna().to_dict("records"))
+                        if detail["reference_et_unavailable_hours"] and not detail["ready"]:
+                            detail["history_action"] = (
+                                f"Record {detail['minimum_temperature_history_hours']} consecutive hourly air temperatures, "
+                                f"with all calibrated sensor readings in the latest {detail['required_hours']} closed hours.")
+                        if config["field_profile"]["crop"] != "cotton":
+                            detail.update(ready=False, reason="QSEN predicts cotton heat stress only. Water estimates and observation maps are available.")
                     if steps is not None and detail["ready"]:
                         forecast, diagnostics, _, _ = forecast_field(prepared, forecaster, steps)
                         detail["forecast"] = [
@@ -199,6 +214,8 @@ def observational_map(store, survey_id, feature, timestamp, window_minutes=60,
                 if record.get(clock) is None or "duplicate_packet" in flags or "previous_boot_packet" in flags:
                     continue
                 observed, received = _aware(record[clock]), _aware(record["received_at"])
+                if clock == "observed_at" and "receipt_is_import_time" in flags:
+                    received = observed
                 if not start < observed <= end or received > end:
                     continue
                 values = record["measurements"]
@@ -269,6 +286,8 @@ def _raster(sites, samples, grid_size, domain=None, diffusion=None):
     if len(set(sites)) < 2:
         raise ValueError("At least two distinct locations with values and coordinates are required")
     grid, points = _forecast_grid(sites, grid_size, domain)
+    for sample, point in zip(samples, points):
+        sample["east_m"], sample["north_m"] = map(float, point)
     values = [sample["value"] for sample in samples]
     inside = _circle_mask(grid.points(), domain).reshape(grid.shape)
     diagnostics = None
@@ -363,6 +382,8 @@ def _forecast_sites(store, survey_id, report, feature, valid_at, origin, gps_min
                 continue
             received = _aware(row["received_at"])
             observed = _aware(row["observed_at"]) if row.get("observed_at") else received
+            if "receipt_is_import_time" in row["flags"]:
+                received = observed
             if received > issued or not issued - timedelta(minutes=gps_minutes) < observed <= issued:
                 continue
             fix = _coordinates(row["measurements"], location, row["flags"])

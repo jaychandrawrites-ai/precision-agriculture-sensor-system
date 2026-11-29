@@ -59,3 +59,6 @@ quantum-inspired spectral and neural residual forecaster for classical
 hardware. The [QSEN local guide](QSEN_LOCAL_GUIDE.md) is the current
 entry point for installation, training, dashboard import and release
 checks. Earlier commands and results describe reference experiments.
+
+See the [Jupiter field guide](FARMER_GUIDE.md) for offline automatic setup,
+reference crop settings, forecast readiness, numerical maps and the hour slider.

@@ -72,7 +72,7 @@ def _csv_archive(payload, label, mapping):
         if (place, split) not in segments:
             segment = {"id": uuid4().hex, "status": "complete", "started_at": None, "ended_at": None,
                        "calibration": {"source": "manual_csv", "original_segment": split,
-                                       "field_mapping": fields}, "records": []}
+                                       "field_mapping": fields, "timezone": str(zone)}, "records": []}
             segments[place, split] = segment
             locations[place]["segments"].append(segment)
         segment = segments[place, split]
