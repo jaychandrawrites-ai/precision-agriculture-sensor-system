@@ -129,7 +129,8 @@ _CLEANED_FIELDS = {
     "gps_satellites": ("gps_sats", "count"), "soil_moisture_pct": ("soil_moisture", "%"),
     "soil_temperature_c": ("soil_temp", "C"), "soil_ec_us_cm": ("ec", "uS/cm"),
     "soil_ph": ("ph", "pH"), "air_temperature_c": ("air_temp", "C"),
-    "relative_humidity_pct": ("air_humidity", "%"), "leaf_mv": ("leaf_wetness", "mV"),
+    "relative_humidity_pct": ("air_humidity", "%"),
+"leaf_mv": ("leaf_wetness", "aquamap_adc_ratio"),
     "radio_rssi_dbm": ("radio_rssi", "dBm"), "radio_snr_db": ("radio_snr", "dB"),
 }
 

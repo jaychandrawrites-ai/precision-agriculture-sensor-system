@@ -97,3 +97,38 @@ form input, form select {
 .map-legend > div { display: flex; flex-direction: column; justify-content: space-between; font-variant-numeric: tabular-nums; }
 #forecast-view label { display: inline-flex; flex-direction: column; margin: .4rem; }
 .map-panel:has(canvas[hidden]) { display: none; }
+
+/* Jupiter v3.0.0 forecast feedback */
+
+.forecast-status {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 12px 0;
+    padding: 12px 14px;
+    border: 1px solid #94a3b8;
+    border-radius: 8px;
+    background: #f1f5f9;
+    color: #334155;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.forecast-status[data-state="loading"] {
+    background: #eff6ff;
+    border-color: #3b82f6;
+    color: #1e40af;
+}
+
+.forecast-status[data-state="success"] {
+    background: #f0fdf4;
+    border-color: #22c55e;
+    color: #166534;
+}
+
+.forecast-status[data-state="error"] {
+    background: #fef2f2;
+    border-color: #ef4444;
+    color: #991b1b;
+}

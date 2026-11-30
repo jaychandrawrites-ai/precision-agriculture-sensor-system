@@ -11,24 +11,75 @@ const trace = {
 const el = id => document.getElementById(id);
 const path = (id, action = "") => "/api/trace/" + encodeURIComponent(id) + (action ? "/" + action : "");
 const measurements = {
-  air_temperature_c: "Air temperature (°C)", relative_humidity_pct: "Relative humidity (%)",
-  soil_temperature_c: "Soil temperature (°C)", soil_moisture_pct: "Soil moisture (%)",
-  soil_ec_us_cm: "Soil conductivity (µS/cm)", soil_ph: "Soil pH", leaf_mv: "Leaf voltage (mV)",
+  air_temperature_c: "Air temperature (Â°C)", relative_humidity_pct: "Relative humidity (%)",
+  soil_temperature_c: "Soil temperature (Â°C)", soil_moisture_pct: "Soil moisture index (%)",
+  soil_ec_us_cm: "Soil conductivity (ÂµS/cm)", soil_ph: "Soil pH", leaf_mv: "Leaf voltage (mV)",
   gps_hdop: "GPS HDOP", gps_satellites: "GPS satellites",
 };
 
 async function request(url, payload) {
-  const headers = {"X-Jupiter-Token": trace.token};
-  const options = {headers};
-  if (payload !== undefined) {
-    options.method = "POST";
-    headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify(payload);
-  }
-  const result = await fetch(url, options);
-  const content = await result.json();
-  if (!result.ok) throw new Error(content.error || "Trace request failed");
-  return content;
+    const headers = {
+        "X-Jupiter-Token": trace.token
+    };
+
+    const options = { headers };
+
+    if (payload !== undefined) {
+        options.method = "POST";
+        headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(payload);
+    }
+
+    console.info("[Jupiter] Request:", url);
+
+    let result;
+
+    try {
+        result = await fetch(url, options);
+    } catch (error) {
+        console.error("[Jupiter] Connection error:", error);
+
+        throw new Error(
+            "Cannot connect to Jupiter. " +
+            "Make sure the local server is running."
+        );
+    }
+
+    const raw = await result.text();
+
+    let content;
+
+    try {
+        content = JSON.parse(raw);
+    } catch (error) {
+        console.error(
+            "[Jupiter] Invalid server response:",
+            result.status,
+            raw
+        );
+
+        throw new Error(
+            "Jupiter returned an invalid response. " +
+            "HTTP status: " + result.status
+        );
+    }
+
+    if (!result.ok) {
+        console.error(
+            "[Jupiter] Request failed:",
+            result.status,
+            content.error
+        );
+
+        throw new Error(
+            content.error ||
+            "Request failed with HTTP " + result.status
+        );
+    }
+
+    console.info("[Jupiter] Request successful:", url);
+
+    return content;
 }
 
 async function jsonFile(input, required = false) {
@@ -95,16 +146,16 @@ function render() {
   const connected = ["connected", "connecting", "reconnecting"].includes(receiver.state) || receiver.native_readiness?.ready === false;
   const blockStart = ["connecting", "reconnecting", "failed"].includes(receiver.state);
   const entries = [["Status", receiver.state], ["Port", receiver.port || "Not connected"],
-    ["Baud rate", receiver.baud ?? "—"], ["Received bytes", receiver.bytes_received],
+    ["Baud rate", receiver.baud ?? "â€”"], ["Received bytes", receiver.bytes_received],
     ["Raw frames", receiver.packets_received], ["Buffered bytes", receiver.pending_frame_bytes ?? 0],
     ["Successful parses", receiver.successful_parses ?? 0], ["Parse failures", receiver.parse_failures ?? 0],
     ["Duplicate packets", receiver.duplicate_packets ?? 0],
     ["GPS", latest?.gps_validity?.replace("_", " ") || "Not reported"],
     ["Valid GPS fixes", receiver.valid_gps_fixes ?? 0], ["Invalid GPS reports", receiver.invalid_gps_reports ?? 0],
-    ["Native readiness", receiver.native_readiness ? (receiver.native_readiness.ready ? "Verified" : "Waiting for fresh sensors and stable GPS") : "—"],
-    ["Stationary GPS samples", receiver.native_readiness?.gps.valid_samples ?? "—"],
+    ["Native readiness", receiver.native_readiness ? (receiver.native_readiness.ready ? "Verified" : "Waiting for fresh sensors and stable GPS") : "â€”"],
+    ["Stationary GPS samples", receiver.native_readiness?.gps.valid_samples ?? "â€”"],
     ["Device restarts", receiver.restart_count ?? 0],
-    ["Last frame received", receiver.last_receipt ? shortTime(receiver.last_receipt) : "—"],
+    ["Last frame received", receiver.last_receipt ? shortTime(receiver.last_receipt) : "â€”"],
     ["Latest measurement time", latest?.observed_at ? shortTime(latest.observed_at) : "Not supplied"],
     ["Quality", latest ? latest.flags.join(", ") || "No parser flags" : "Awaiting parsed measurements"]];
   if (receiver.error) entries.push(["Current receiver message", receiver.error]);
@@ -129,10 +180,10 @@ function render() {
     ...Object.entries(receiver.device_packet_counts || {}).map(([key, count]) => ["Device " + key, count + " packets"]),
     ...Object.entries(receiver.missing_measurements || {}).map(([key, count]) => ["Missing " + (measurements[key] || key), count]),
     ...(receiver.recent_restart_boundaries || []).map(item => ["Restart", [item.device_id || "Unknown device",
-      item.boot_id || "Unknown boot", shortTime(item.at)].join(" · ")]),
+      item.boot_id || "Unknown boot", shortTime(item.at)].join(" Â· ")]),
   ]);
   readout(el("trace-units"), Object.entries(receiver.configured_units || {}).map(
-    ([name, units]) => [measurements[name] || name, units.source + " received · " + units.normalized + " stored"]));
+    ([name, units]) => [measurements[name] || name, units.source + " received Â· " + units.normalized + " stored"]));
   readout(el("trace-calibration"), Object.entries(receiver.calibration || {}).flatMap(([name, calibration]) => {
     const label = name.startsWith("leaf") ? "Leaf wetness calibration" : "Soil moisture calibration";
     const details = [[label, calibration.state.replaceAll("_", " ")]];
@@ -147,7 +198,7 @@ function render() {
     location.segments.map(segment => ({label: location.label, ...segment}))).find(segment => segment.id === active);
   const elapsed = recording ? Math.max(0, (Date.now() - Date.parse(recording.started_at)) / 1000) : 0;
   el("trace-recording").textContent = recording
-    ? `${recording.label} · ${Math.floor(elapsed)} s · ${recording.sample_count} parsed samples · ${recording.raw_count} raw frames`
+    ? `${recording.label} Â· ${Math.floor(elapsed)} s Â· ${recording.sample_count} parsed samples Â· ${recording.raw_count} raw frames`
     : closed ? "Survey finished." : "No active recording.";
   setDisabled("trace-start", !open || closed || Boolean(active) || blockStart || trace.busy);
   setDisabled("trace-revisit", !open || closed || Boolean(active) || blockStart || !trace.survey?.locations.length || trace.busy);
@@ -173,7 +224,7 @@ function render() {
       text("p", location.manual_coordinates_available ? "Manual coordinates saved" : "GPS provenance is recorded per sample"));
     const body = document.createElement("ul");
     for (const segment of location.segments) {
-      const item = text("li", `${shortTime(segment.started_at)} – ${shortTime(segment.ended_at)} · ${segment.status} · ${segment.sample_count} samples `);
+      const item = text("li", `${shortTime(segment.started_at)} â€“ ${shortTime(segment.ended_at)} Â· ${segment.status} Â· ${segment.sample_count} samples `);
       item.append(download("format=csv&segment=" + encodeURIComponent(segment.id), "Segment CSV"));
       body.append(item);
     }
@@ -203,22 +254,92 @@ async function perform(action, payload = {}) {
   return result;
 }
 function operation(fn, success = "") {
-  return async event => {
-    event?.preventDefault();
-    if (trace.busy) return;
-    trace.busy = true; render();
-    el("trace-alert").textContent = "";
-    try {
-      await fn(event);
-      await refresh();
-      el("trace-alert").textContent = success;
-    } catch (error) {
-      el("trace-alert").textContent = error.message;
-    } finally {
-      trace.busy = false;
-      render();
-    }
-  };
+    return async event => {
+        event?.preventDefault();
+
+        const formId =
+            event?.currentTarget?.id || "";
+
+        const statusId =
+            formId === "trace-forecast-form"
+                ? "forecast-status"
+                : formId === "trace-ensemble-form"
+                    ? "ensemble-status"
+                    : null;
+
+        const status = statusId
+            ? el(statusId)
+            : null;
+
+        function report(message, state) {
+            el("trace-alert").textContent = message;
+
+            if (status) {
+                status.textContent = message;
+                status.dataset.state = state;
+            }
+        }
+
+        if (trace.busy) {
+            if (status) {
+                status.textContent =
+                    "Another operation is running.";
+            }
+            return;
+        }
+
+        trace.busy = true;
+
+        report(
+            "Processing request...",
+            "loading"
+        );
+
+        try {
+            render();
+
+            await fn(event);
+
+            await refresh();
+
+            if (status?.dataset.state === "loading") {
+                report(
+                    success || "Operation completed.",
+                    "success"
+                );
+            } else if (!status) {
+                el("trace-alert").textContent = success;
+            }
+
+        } catch (error) {
+            console.error(
+                "[Jupiter] Operation failed:",
+                error
+            );
+
+            report(
+                "Error: " + error.message,
+                "error"
+            );
+
+        } finally {
+            trace.busy = false;
+
+            try {
+                render();
+            } catch (error) {
+                console.error(
+                    "[Jupiter] Render failed:",
+                    error
+                );
+
+                report(
+                    "Display error: " + error.message,
+                    "error"
+                );
+            }
+        }
+    };
 }
 function submit(id, fn, success) { el(id).addEventListener("submit", operation(fn, success)); }
 function press(id, fn, success) { el(id).addEventListener("click", operation(fn, success)); }
@@ -228,7 +349,7 @@ function showResult(result) {
 }
 const forecastFeatures = {
   air_temperature_c: measurements.air_temperature_c, relative_humidity_pct: measurements.relative_humidity_pct,
-  lwi: "Leaf wetness index (0–1)", cotton_heat_stress: "Cotton heat stress index",
+  lwi: "Leaf wetness index (0â€“1)", cotton_heat_stress: "Cotton heat stress index",
   eto_mm_interval: "Reference ET (mm/hour)", eta_mm_interval: "Actual ET (mm/hour)",
 };
 const mapColor = t => `hsl(${215 - 175 * t}, 65%, 50%)`;
@@ -242,7 +363,7 @@ function mapPanel(canvas, label, range, metadata, inspect) {
   }
   const heading = document.createElement("figcaption");
   const feature = forecastFeatures[metadata.feature] || measurements[metadata.feature] || "";
-  heading.textContent = [label, feature, metadata.valid_at || metadata.window_end || metadata.window_end_inclusive].filter(Boolean).join(" · ");
+  heading.textContent = [label, feature, metadata.valid_at || metadata.window_end || metadata.window_end_inclusive].filter(Boolean).join(" Â· ");
   const legend = document.createElement("div");
   legend.className = "map-legend";
   const detail = document.createElement("output");
@@ -266,7 +387,7 @@ function mapPanel(canvas, label, range, metadata, inspect) {
     const box = canvas.getBoundingClientRect();
     const result = inspect((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
     detail.textContent = result && Number.isFinite(result.value)
-      ? `${result.kind || (metadata.valid_at ? "Spatial forecast estimate" : "Spatial estimate")}: ${numeric(result.value)} · ${feature}${result.position || ""}`
+      ? `${result.kind || (metadata.valid_at ? "Spatial forecast estimate" : "Spatial estimate")}: ${numeric(result.value)} Â· ${feature}${result.position || ""}`
       : "No value in this cell.";
   };
 }
@@ -282,13 +403,13 @@ function drawMap(values, id = "trace-map", label = "Observational map", metadata
     const col = Math.min(cols - 1, Math.max(0, Math.floor(x * cols)));
     const row = rows - 1 - Math.min(rows - 1, Math.max(0, Math.floor(y * rows)));
     const position = metadata.east_m && metadata.north_m
-      ? ` · East ${numeric(metadata.east_m[col])} m, north ${numeric(metadata.north_m[row])} m` : "";
+      ? ` Â· East ${numeric(metadata.east_m[col])} m, north ${numeric(metadata.north_m[row])} m` : "";
     if (metadata.east_m && metadata.north_m) {
       const marker = (metadata.samples || []).find(sample =>
         Math.hypot((markerPosition(metadata.east_m, sample.east_m, cols) - x) * canvas.width,
           (1 - markerPosition(metadata.north_m, sample.north_m, rows) - y) * canvas.height) <= 7);
       if (marker) return {value: marker.value, kind: metadata.valid_at ? "Location prediction" : "Measured location summary",
-        position: ` · East ${numeric(marker.east_m)} m, north ${numeric(marker.north_m)} m`};
+        position: ` Â· East ${numeric(marker.east_m)} m, north ${numeric(marker.north_m)} m`};
     }
     return {value: values?.[row]?.[col], position};
   });
@@ -336,7 +457,7 @@ function drawAdaptive(cells, field, id, label, metadata = {}) {
   mapPanel(canvas, label, [min, max], metadata, (x, y) => {
     const e = west + x * (east - west), n = north - y * (north - south);
     const i = cells.bounds_m.findIndex(([l,b,r,t], index) => cells.inside[index] && l <= e && e <= r && b <= n && n <= t);
-    return {value: cells[field][i], position: ` · East ${numeric(e)} m, north ${numeric(n)} m`};
+    return {value: cells[field][i], position: ` Â· East ${numeric(e)} m, north ${numeric(n)} m`};
   });
   canvas.setAttribute("aria-label", label + ", values from " + min.toFixed(2) + " to " + max.toFixed(2));
 }
@@ -442,21 +563,114 @@ el("trace-models").addEventListener("change", async event => {
   }
 });
 submit("trace-forecast-form", async event => {
-  const action = event.submitter.value;
-  const fields = event.target.elements;
-  if (action === "forecast" && !fields.model.value) throw new Error("Select a saved model.");
-  let configuration = await jsonFile(fields.configuration);
-  if (!configuration) {
-    const profile = fieldProfile(fields);
-    await perform("field-profile", {profile});
-    configuration = {automatic: profile};
-  }
-  const report = await perform(action, {configuration,
-    model: fields.model.value || undefined, steps: Number(fields.steps.value)});
-  trace.readiness = report;
-  el("forecast-view").hidden = true;
-  if (action === "forecast") setupForecastView(report);
-  showResult(report);
+    const action = event.submitter.value;
+    const fields = event.target.elements;
+    const status = el("forecast-status");
+
+    if (!trace.id) {
+        throw new Error(
+            "Import or open a survey first."
+        );
+    }
+
+    if (action === "forecast" &&
+        !fields.model.value) {
+        throw new Error(
+            "Select a saved QSEN model."
+        );
+    }
+
+    const steps = Number(fields.steps.value);
+
+    if (!Number.isInteger(steps) ||
+        steps < 1 || steps > 72) {
+        throw new Error(
+            "Choose between 1 and 72 forecast hours."
+        );
+    }
+
+    status.textContent =
+        "Preparing automatic field configuration...";
+
+    const configuration =
+        await getSharedFieldConfiguration();
+
+    status.textContent =
+        action === "readiness"
+            ? "Checking sensor data and hourly history..."
+            : "Generating QSEN predictions...";
+
+    const report = await perform(action, {
+        configuration,
+        model: fields.model.value || undefined,
+        steps
+    });
+
+    trace.readiness = report;
+
+    el("forecast-view").hidden = true;
+
+    showResult(report);
+
+    const total = report.locations.length;
+    const ready = report.ready_locations;
+
+    const reasons = [...new Set(
+        report.locations.flatMap(location =>
+            location.segments.map(visit =>
+                visit.reason ||
+                visit.checkpoint_reason ||
+                visit.history_action
+            ).filter(Boolean)
+        )
+    )];
+
+    if (ready === 0) {
+        status.dataset.state = "error";
+
+        status.textContent =
+            `0 of ${total} locations are ready. ` +
+            (
+                reasons.join(" | ") ||
+                "Check calibration and hourly history."
+            );
+
+        drawMap(
+            [],
+            "trace-map",
+            "Forecast unavailable",
+            {}
+        );
+
+        drawMap(
+            [],
+            "trace-spread",
+            "Forecast unavailable",
+            {}
+        );
+
+        return;
+    }
+
+    status.dataset.state = "success";
+
+    status.textContent =
+        `${ready} of ${total} locations are ready.`;
+
+    if (reasons.length) {
+        status.textContent +=
+            " Remaining limitations: " +
+            reasons.join(" | ");
+    }
+
+    if (action === "forecast") {
+        setupForecastView(report);
+
+        status.textContent =
+            `Forecast generated for ${ready} ` +
+            `location(s), covering ${steps} hours.`;
+    }
+
 }, "Forecast report available.");
 function mapDomain() {
   const fields = ["map-latitude", "map-longitude", "map-radius"].map(id => el(id));
@@ -474,13 +688,17 @@ function mapDomain() {
 
 submit("trace-ensemble-form", async event => {
   const fields = event.target.elements;
+  const configuration =
+    await getSharedFieldConfiguration(
+        fields.configuration
+    );
   const lead = Number(fields.lead.value);
   const members = [...fields.members.selectedOptions].map(item => item.value).filter(Boolean);
   if (members.includes(fields.model.value)) throw new Error("Choose distinct ensemble models.");
   if (!members.length) {
     const forecast = await perform("diffusion-forecast", {
       ...mapDomain(), model: fields.model.value, origin: new Date(fields.origin.value).toISOString(),
-      configuration: await jsonFile(fields.configuration, true), lead, feature: fields.feature.value,
+      configuration, lead, feature: fields.feature.value,
       diffusion: {iterations: Number(el("map-diffusion-iterations").value)}
     });
     drawMap(forecast.estimate, "trace-map", "Diffusion forecast map", forecast);
@@ -488,7 +706,7 @@ submit("trace-ensemble-form", async event => {
     showResult({lead_hours: lead, feature: forecast.feature, diffusion: forecast.diffusion});
     return;
   }
-  const result = await perform("ensemble-map", {configuration: await jsonFile(fields.configuration, true),
+  const result = await perform("ensemble-map", {configuration,
     model: fields.model.value, members, origin: new Date(fields.origin.value).toISOString(),
     ...mapDomain(), steps: lead, lead, feature: fields.feature.value, adaptive: await jsonFile(fields.adaptive),
     predictive: await jsonFile(fields.predictive)});
@@ -519,7 +737,7 @@ submit("trace-map-form", async event => {
     ...mapDomain(), ...clock, feature: fields.feature.value,
     diffusion: {iterations: Number(el("map-diffusion-iterations").value)}
   });
-  drawMap(result.estimate, "trace-map", composite ? "Non-simultaneous session composite" : "Observational map · observation interval", result);
+  drawMap(result.estimate, "trace-map", composite ? "Non-simultaneous session composite" : "Observational map Â· observation interval", result);
   el("trace-spread").hidden = true;
   const summary = {...result};
   delete summary.estimate;
@@ -553,9 +771,44 @@ el("trace-protocol").addEventListener("change", event => {
 setup().catch(error => { el("trace-alert").textContent = error.message; });
 setInterval(() => { if (!trace.busy && trace.id) refresh().catch(() => {}); }, 1200);
 
+async function getSharedFieldConfiguration(
+    overrideInput = null
+) {
+    if (overrideInput?.files?.length) {
+        return await jsonFile(overrideInput);
+    }
+
+    const fields =
+        el("trace-forecast-form").elements;
+
+    const manual = await jsonFile(
+        fields.configuration
+    );
+
+    if (manual) {
+        return manual;
+    }
+
+    const profile = fieldProfile(fields);
+
+    await perform("field-profile", {
+        profile
+    });
+
+    return {
+        automatic: profile
+    };
+}
+
 function fieldProfile(f) {
   const present = (...names) => names.every(name => f[name].value.trim() !== "");
-  const profile = {crop: f.crop.value, stage: f.stage.value, soil: f.soil.value};
+  const profile = {
+    crop: f.crop.value,
+    stage: f.stage.value,
+    soil: f.soil.value,
+    experimental_aquamap:
+      Boolean(f.experimentalAquamap?.checked)
+  };
   if (present("dry", "wet", "leafSource"))
     profile.leaf_calibration = {dry_mv: Number(f.dry.value), wet_mv: Number(f.wet.value), source: f.leafSource.value};
   if (present("soilSource") && (f.verifiedVwc.checked || present("lowReading","lowVwc","highReading","highVwc")))
@@ -590,7 +843,13 @@ function setupForecastView(report) {
     .filter(visit => visit.forecast).map(visit => visit.forecast_origin_utc)))].sort();
   el("forecast-view").hidden = !origins.length;
   if (!origins.length) return;
-  el("forecast-origin").replaceChildren(...origins.map(origin => option(origin, origin)));
+  const alignedOrigins = report.spatial_alignment
+    ? [report.spatial_alignment.origin]
+    : origins;
+
+  el("forecast-origin").replaceChildren(
+    ...alignedOrigins.map(origin => option(origin, origin))
+  );
   el("forecast-variable").replaceChildren(...Object.entries(forecastFeatures).map(([key, label]) => option(key, label)));
   el("forecast-lead").max = report.forecast_steps;
   el("forecast-lead").value = 1;
@@ -603,24 +862,51 @@ async function updateForecastView() {
   const feature = el("forecast-variable").value, origin = el("forecast-origin").value;
   const lead = Number(el("forecast-lead").value);
   el("forecast-lead-label").value = lead;
-  const locations = trace.readiness.locations.flatMap(location => location.segments
-    .filter(visit => visit.forecast_origin_utc === origin && visit.forecast?.[lead - 1])
-    .map(visit => ({label: location.label, forecast: visit.forecast})));
+  const validTime =
+    new Date(origin).getTime() + lead * 3600000;
+
+  const locations = trace.readiness.locations.flatMap(
+    location => {
+      const visits = location.segments
+        .map(visit => ({
+          visit,
+          prediction: visit.forecast?.find(
+            row => new Date(row.timestamp).getTime() === validTime
+          )
+        }))
+        .filter(item => item.prediction)
+        .sort((a, b) =>
+          new Date(b.visit.forecast_origin_utc) -
+          new Date(a.visit.forecast_origin_utc)
+        );
+
+      if (!visits.length) return [];
+
+      return [{
+        label: location.label,
+        forecast: visits[0].visit.forecast,
+        prediction: visits[0].prediction
+      }];
+    }
+  );
+
   const values = locations.flatMap(item => item.forecast.map(row => row[feature])).filter(Number.isFinite);
   el("forecast-points").textContent = locations.map(item =>
-    `${item.label}: ${numeric(item.forecast[lead-1][feature])} · ${forecastFeatures[feature]} · ${item.forecast[lead-1].timestamp}`).join(" | ");
+    `${item.label}: ${numeric(item.prediction[feature])} Â· ${forecastFeatures[feature]} Â· ${item.prediction.timestamp}`).join(" | ");
   el("trace-spread").hidden = true;
   try {
     const result = await request(path(trace.id,"cached-forecast-map"), {...mapDomain(), origin, feature, lead, forecast_id: trace.readiness.forecast_id});
     if (serial !== mapRequest || el("forecast-view").hidden) return;
     const range = values.length ? values.reduce(([min,max], value) =>
       [Math.min(min,value), Math.max(max,value)], [Infinity,-Infinity]) : null;
-    drawMap(result.estimate, "trace-map", "Forecast map", result, range);
+    drawMap(result.estimate, "trace-map", "Common-time forecast map", result, range);
   } catch (error) {
     if (serial !== mapRequest || el("forecast-view").hidden) return;
     drawMap([], "trace-map", "Location forecasts only", {feature});
-    el("forecast-points").textContent += " · " + error.message;
+    el("forecast-points").textContent += " Â· " + error.message;
   }
 }
 for (const id of ["forecast-origin", "forecast-variable", "forecast-lead"])
   el(id).addEventListener(id === "forecast-lead" ? "input" : "change", updateForecastView);
+
+

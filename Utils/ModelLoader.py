@@ -1,4 +1,4 @@
-"""Load an immutable checkpoint snapshot for repeat inference."""
+﻿"""Load an immutable checkpoint snapshot for repeat inference."""
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -83,7 +83,7 @@ class Forecaster:
             raise ValueError("Field ET history length differs from the training configuration")
         for component in ("soil", "crop"):
             if self.provenance["assumptions"][component] != field_provenance["assumptions"][component]:
-                raise ValueError(f"Field {component} model differs from the training configuration")
+                raise ValueError(f"Field {component} mismatch. CURRENT: {field_provenance['assumptions'][component]}; REQUIRED: {self.provenance['assumptions'][component]}")
         return True
 
 
@@ -161,3 +161,4 @@ def _load_record(record, digest, device, *, allow_blend=True):
         return Forecaster(model, backend, inputs, targets, digest, provenance, spectral=spectral)
     model, backend, inputs, targets = load_state(record, device)
     return Forecaster(model, backend, inputs, targets, digest, provenance)
+

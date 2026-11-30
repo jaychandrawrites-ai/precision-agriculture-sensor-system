@@ -120,18 +120,42 @@ def trace_post(handler, body):
     elif action == "cached-forecast-map":
         from datetime import timedelta
         from Acquisition.Hourly import _aware
-        from Acquisition.TraceAnalysis import forecast_map
+        from Acquisition.AlignedSpatial import aligned_forecast_map
 
-        cached_id, report = getattr(handler.server, "latest_trace_forecast", (None, None))
-        if cached_id != identifier or body.get("forecast_id") != report["forecast_id"]:
+        cached_id, report = getattr(
+            handler.server,
+            "latest_trace_forecast",
+            (None, None),
+        )
+
+        if (
+            report is None
+            or cached_id != identifier
+            or body.get("forecast_id") != report["forecast_id"]
+        ):
             raise ValueError("Generate a forecast for this survey first")
+
         lead = body["lead"]
+
         if type(lead) is not int or not 1 <= lead <= report["forecast_steps"]:
-            raise ValueError("Choose a lead within the generated forecast")
+            raise ValueError("Choose a valid forecast hour")
+
         origin = _aware(body["origin"])
-        return handler._json(200, forecast_map(store, identifier, report, body["feature"],
-            origin + timedelta(hours=lead), origin, grid_size=body.get("resolution", 25),
-            domain=body.get("domain"), diffusion=body.get("diffusion")))
+        valid = origin + timedelta(hours=lead)
+
+        return handler._json(
+            200,
+            aligned_forecast_map(
+                store,
+                identifier,
+                report,
+                body["feature"],
+                valid,
+                grid_size=body.get("resolution", 50),
+                domain=body.get("domain"),
+                diffusion=body.get("diffusion"),
+            ),
+        )
     elif action == "connect":
         handler.server.trace_receivers.connect(identifier, body["port"], body.get("baud", 9600), body.get("mapping"))
     elif action == "disconnect":
@@ -159,7 +183,8 @@ def trace_post(handler, body):
         if type(steps) is not int or not 1 <= steps <= 72:
             raise ValueError("Choose a forecast horizon from 1 to 72 hours")
         checkpoint = _trace_model(handler, body["model"])
-        report = survey_forecasts(store, identifier, body["configuration"], checkpoint, steps=steps)
+        from Acquisition.AlignedForecast import aligned_survey_forecasts
+        report = aligned_survey_forecasts(store, identifier, body["configuration"], checkpoint, steps=steps)
         from uuid import uuid4
 
         report["forecast_id"] = uuid4().hex
@@ -184,7 +209,7 @@ def trace_post(handler, body):
 
         steps, lead = body.get("steps", 6), body.get("lead", 1)
         if type(steps) is not int or type(lead) is not int or not 1 <= lead <= steps <= 72:
-            raise ValueError("Choose a map lead within the 1–72-hour forecast horizon")
+            raise ValueError("Choose a map lead within the 1â€“72-hour forecast horizon")
         members = body.get("members", [])
         if not isinstance(members, list) or not 1 <= len(members) <= 5 or not all(
             isinstance(member, str) for member in members
@@ -244,3 +269,4 @@ def trace_post(handler, body):
     else:
         return handler._json(404, {"error": "Trace action not found"})
     return _reply_status(handler, identifier)
+

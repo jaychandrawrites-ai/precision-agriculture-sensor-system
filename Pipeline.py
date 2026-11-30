@@ -1,4 +1,4 @@
-"""Independent commands for historical training, field forecasting and measured-site mapping."""
+﻿"""Independent commands for historical training, field forecasting and measured-site mapping."""
 import argparse
 from dataclasses import replace
 from hashlib import sha256
@@ -60,7 +60,7 @@ def _short_session_context(configuration, weather, site, reference):
         raise ValueError("Historical context physics differs from the field configuration")
     rows = context.get("rows", [])
     if not rows or len(rows) > 720:
-        raise ValueError("Supply 1–720 historical hourly context rows")
+        raise ValueError("Supply 1â€“720 historical hourly context rows")
     times = [pd.Timestamp(row["timestamp"]) for row in rows]
     if any(pd.isna(time) or time.tzinfo is None for time in times):
         raise ValueError("Historical context timestamps must include UTC offsets")
@@ -96,6 +96,17 @@ def prepare_session(readings, configuration):
     soil = SoilCalibration(**configuration["soil_calibration"])
     weather, gps, coverage = session_hourly(readings, leaf, soil, **configuration.get("hourly", {}))
     context = _short_session_context(configuration, weather, site, reference)
+
+    if (
+        context is None
+        and configuration.get("cold_start", False)
+    ):
+        from Acquisition.ColdStart import initialize_short_session
+
+        weather = initialize_short_session(
+            weather,
+            reference,
+        )
     prior = () if context is None else context["air_temperature_c"].items()
     features, flags, provenance = field_features(weather, site, reference, prior_temperature=prior,
                                                 cotton_heat=configuration.get("field_profile", {}).get("crop", "cotton") == "cotton")
@@ -354,3 +365,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

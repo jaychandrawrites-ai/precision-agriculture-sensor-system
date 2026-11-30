@@ -96,3 +96,11 @@ class Assumptions:
 
     def metadata(self):
         return {"status": "illustrative_uncalibrated", **asdict(self)}
+
+
+@dataclass(frozen=True)
+class ColdStartAssumptions:
+    temperature_amplitude_c: float = 6.0
+    peak_temperature_hour: float = 15.0
+    minimum_history_hours: int = 26
+

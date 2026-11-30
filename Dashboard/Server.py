@@ -162,6 +162,17 @@ class Handler(BaseHTTPRequestHandler):
         token = self.headers.get("X-Jupiter-Token", "")
         if (not self._valid_host() or origin not in (None, f"http://{self.server.authority}")
                 or not hmac.compare_digest(token.encode(), self.server.token.encode())):
+            # Drain bounded rejected bodies before closing.
+            previous_timeout = self.connection.gettimeout()
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if 0 < size <= min(MAX_REQUEST, 1024 * 1024):
+                    self.connection.settimeout(1.0)
+                    self.rfile.read(size)
+            except (ValueError, OSError):
+                pass
+            finally:
+                self.connection.settimeout(previous_timeout)
             return self._json(403, {"error": "Request is outside the dashboard session"})
         try:
             path = urlsplit(self.path).path

@@ -1,4 +1,4 @@
-"""Synthetic-only checks for offline field quality and irregular time math."""
+﻿"""Synthetic-only checks for offline field quality and irregular time math."""
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -61,11 +61,11 @@ class FieldQualityTests(unittest.TestCase):
             receiver.feed(survey, b"# diagnostics only", now)
             self.assertFalse(receiver.diagnostics(survey)["native_readiness"]["ready"])
             for sample in (1, 2):
-                line = f"RX,-90,3,AQ,1,{sample},0,0,30,24,450,6.8,22,55,350"
+                line = f"RX,-90,3,AQ,1,{sample},0,0,30,24,450,6.8,22,55,0.10542"
                 receiver.feed(survey, line.encode(), now - timedelta(seconds=10))
             self.assertFalse(receiver.diagnostics(survey)["native_readiness"]["ready"])
             for sample in (3, 4):
-                line = f"RX,-90,3,AQ,1,{sample},0,0,30,24,450,6.8,22,55,350"
+                line = f"RX,-90,3,AQ,1,{sample},0,0,30,24,450,6.8,22,55,0.10542"
                 receiver.feed(survey, line.encode(), now)
             self.assertTrue(receiver.diagnostics(survey)["native_readiness"]["ready"])
             self.assertIsNotNone(receiver.start(survey, label="Site")["active_segment_id"])
@@ -99,3 +99,4 @@ class FieldQualityTests(unittest.TestCase):
             self.assertEqual(mapped["provenance"], "non_simultaneous_observed_session_composite")
             self.assertEqual(len(mapped["samples"]), 2)
             self.assertIsNone(mapped["estimate"][0][0])
+

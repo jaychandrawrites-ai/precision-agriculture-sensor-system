@@ -17,7 +17,15 @@ FIELDS = {
     "soil_moisture_pct": (0, 100, {"%": (1, 0), "fraction": (100, 0)}),
     "soil_ec_us_cm": (0, 65535, {"uS/cm": (1, 0), "mS/cm": (1000, 0)}),
     "soil_ph": (0, 14, {"pH": (1, 0)}),
-    "leaf_mv": (0, math.inf, {"mV": (1, 0), "V": (1000, 0)}),
+    "leaf_mv": (
+    0,
+    math.inf,
+    {
+        "mV": (1, 0),
+        "V": (1000, 0),
+        "aquamap_adc_ratio": (3320.0, 0),
+    },
+),
     "latitude_deg": (-90, 90, {"deg": (1, 0)}),
     "longitude_deg": (-180, 180, {"deg": (1, 0)}),
     "gps_hdop": (0, math.inf, {"ratio": (1, 0)}),
@@ -180,22 +188,40 @@ class MappedPacketParser:
             flags.extend(sequence_flags)
             if "duplicate_sequence" in sequence_flags:
                 return SensorData(received_at, {}, (*flags, "duplicate_packet"), observed, device, identifier, boot)
+        
         for name, spec in self.schema.fields.items():
             raw = message.get(spec.key)
+
             if raw is None:
                 flags.append(f"missing:{name}")
                 continue
+
             minimum, maximum, units = FIELDS[name]
             scale, offset = units[spec.unit]
+
             try:
                 value = float(raw) * scale + offset
             except (TypeError, ValueError, OverflowError):
                 value = math.nan
-            if (isinstance(raw, bool) or not math.isfinite(value) or not minimum <= value <= maximum
-                    or name == "gps_satellites" and not value.is_integer()):
+
+            if (
+                isinstance(raw, bool)
+                or not math.isfinite(value)
+                or not minimum <= value <= maximum
+                or (
+                    spec.unit == "aquamap_adc_ratio"
+                    and not 0 <= value <= 3320.0
+                )
+                or (
+                    name == "gps_satellites"
+                    and not value.is_integer()
+                )
+            ):
                 flags.append(f"invalid:{name}")
             else:
                 measurements[name] = value
+
+
         if self.schema.fields.keys() & GPS_FIELDS:
             fix = message.get(self.schema.gps_fix_key)
             if self.schema.gps_fix_key is not None and not any(

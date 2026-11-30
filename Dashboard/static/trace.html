@@ -140,8 +140,20 @@
         <p id="trace-time-requirements" role="status"></p>
         <label>Forecast steps<input name="steps" type="number" min="1" max="72" value="24" required></label>
         <div class="trace-actions">
-          <button value="readiness">Check Forecast Readiness</button>
-          <button value="forecast">Forecast Eligible Locations</button>
+         <button type="submit" value="readiness">
+    Check Forecast Readiness
+</button>
+
+<button type="submit" value="forecast">
+    Forecast Eligible Locations
+</button>
+
+<div id="forecast-status"
+     class="forecast-status"
+     role="status"
+     aria-live="polite">
+    Ready to check your field measurements.
+</div>
         </div>
       </form>
       <div class="trace-grid">
@@ -152,7 +164,19 @@
         <label>Map grid resolution<input id="map-resolution" type="number" min="2" max="100" value="25"></label>
       </div>
       <form id="trace-ensemble-form">
-        <label>Ensemble field configuration<input name="configuration" type="file" accept=".json,application/json" required></label>
+        <details>
+    <summary>Advanced ensemble configuration (optional)</summary>
+    <p>
+        Jupiter automatically uses your current field settings.
+        Upload a JSON file only to override those settings.
+    </p>
+    <label>
+        Custom configuration
+        <input name="configuration"
+               type="file"
+               accept=".json,application/json">
+    </label>
+</details>
         <label>Primary ensemble model<select name="model" id="trace-ensemble-model" required></select></label>
         <label>Additional models<select name="members" id="trace-ensemble-members" multiple></select></label>
         <label>Forecast origin (local time)<input name="origin" type="datetime-local" required></label>
@@ -167,13 +191,29 @@
         </select></label>
         <label>Predictive uncertainty configuration (optional)<input name="predictive" type="file" accept=".json,application/json"></label>
         <label>Adaptive map configuration (optional)<input name="adaptive" type="file" accept=".json,application/json"></label>
-        <button>Map Ensemble Forecast</button>
+        <button type="submit">
+    Generate Forecast Map
+</button>
+
+<p>
+    Select one model for a standard forecast map.
+    Select additional distinct models for an ensemble forecast.
+</p>
+
+<div id="ensemble-status"
+     class="forecast-status"
+     role="status"
+     aria-live="polite">
+    Ready to generate a forecast map.
+</div>
       </form>
       <form id="trace-map-form">
         <label>Measurement<select name="feature">
           <option value="air_temperature_c">Air temperature</option>
           <option value="relative_humidity_pct">Relative humidity</option>
-          <option value="soil_moisture_pct">Soil moisture</option>
+         <option value="soil_moisture_pct">
+    Soil moisture index (%)
+</option>
           <option value="soil_temperature_c">Soil temperature</option>
           <option value="soil_ec_us_cm">Soil electrical conductivity</option>
           <option value="soil_ph">Soil pH</option>
